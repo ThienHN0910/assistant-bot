@@ -95,6 +95,7 @@ async function startBot() {
     });
 
     // Kích hoạt Web Dashboard API Server (chạy trước bot.launch để đảm bảo luôn mở cổng 3001)
+    config.telegramReady = false;
     startDashboardServer(config);
 
     // Kích hoạt service giám sát tự động (watchdog) nếu được cấu hình
@@ -105,11 +106,20 @@ async function startBot() {
     }
 
     // Khởi động bot Telegram bất đồng bộ (tránh block event loop vì bot.launch giữ promise)
+    const callTelegram = bot.telegram.callApi.bind(bot.telegram);
+    bot.telegram.callApi = async (method, payload, options) => {
+      if (method !== 'getUpdates' || config.telegramReady) return callTelegram(method, payload, options);
+      const firstPoll = await callTelegram(method, { ...payload, timeout: 1 }, options);
+      config.telegramReady = true;
+      return firstPoll;
+    };
     bot.launch({ dropPendingUpdates: true })
       .then(() => {
+        config.telegramReady = false;
         console.log("🛑 Bot Telegram đã kết thúc nhận cập nhật.");
       })
       .catch((err) => {
+        config.telegramReady = false;
         console.error("[BOT_LAUNCH_ERROR]", err);
       });
 

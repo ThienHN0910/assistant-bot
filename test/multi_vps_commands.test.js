@@ -36,6 +36,10 @@ async function runTests() {
   assert.deepStrictEqual(calls.pop(), ['processes', 'oracle-worker']);
   assert.match(await invoke('uptime', '/uptime', { si: { time: () => ({ uptime: 86400 }) } }), /Oracle Worker/);
   assert.deepStrictEqual(calls.pop(), ['metrics', 'oracle-worker']);
+  assert.match(
+    await invoke('uptime', '/uptime gcp-master', { si: { time: async () => ({ uptime: 90061 }) } }),
+    /GCP Master: 1 ngày, 1 giờ, 1 phút, 1 giây/,
+  );
   assert.match(await invoke('logs', '/logs 8 oracle-worker'), /&lt;remote log&gt;/);
   assert.deepStrictEqual(calls.pop(), ['logs', 'oracle-worker', 8]);
   assert.match(await invoke('cleancache', '/cleancache oracle-worker'), /Oracle Worker/);

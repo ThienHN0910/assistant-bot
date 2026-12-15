@@ -7,7 +7,7 @@
     "start": "node server.js"
   },
   "dependencies": {
-    "dotenv": "^17.4.2",
+    "dotenv": "^18.0.10",
     "systeminformation": "^6.0.0",
     "yauzl": "^3.4.0"
   },

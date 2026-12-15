@@ -52,7 +52,7 @@ async function runTests() {
         assert.strictEqual(opts.headers['X-Agent-Secret'], 'test-secret');
         assert.strictEqual(opts.headers['Content-Type'], 'application/json');
         assert.strictEqual(opts.timeout, 30000);
-        assert.deepStrictEqual(body, {});
+        assert.deepStrictEqual(body, { revision: 'a'.repeat(40) });
         return { data: { ok: true, output: 'Updated successfully' } };
       }
       throw new Error(`Unexpected POST ${url}`);
@@ -121,7 +121,7 @@ async function runTests() {
   );
 
   // 8. update
-  const updated = await nodeClient.update(node, fakeClient);
+  const updated = await nodeClient.update(node, 'a'.repeat(40), fakeClient);
   assert.strictEqual(updated.ok, true);
   assert.strictEqual(updated.output, 'Updated successfully');
 

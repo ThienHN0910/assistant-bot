@@ -174,66 +174,6 @@ async function handleRestartApp(req, res, { config, depNodeManager, depNodeClien
   }
 }
 
-async function handleUpdateNode(req, res, { config, depNodeManager, depNodeClient, depWhitelist, depRunner, httpClient, sendJson, parseJsonBody }) {
-  try {
-    const body = await parseJsonBody(req);
-    const targetNodeId = body.nodeId || 'gcp-master';
-
-    if (targetNodeId === 'all') {
-      const allNodes = await depNodeManager.getNodes(config);
-      const results = [];
-      for (const node of allNodes) {
-        if (node.isLocal) {
-          const commands = [{ cmd: 'git', args: ['pull', 'origin', 'main'] }, { cmd: 'npm', args: ['install', '--omit=dev'] }];
-          const runResults = await depRunner.runSequence(commands, { timeoutMs: 90000 });
-          results.push({ node: node.name || node.id, ok: true, output: runResults });
-        } else {
-          const remoteRes = await depNodeClient.update(node, httpClient);
-          results.push({ node: node.name || node.id, ok: remoteRes.ok, output: remoteRes.output || remoteRes.error });
-        }
-      }
-      sendJson(res, 200, { ok: true, results });
-      return;
-    }
-
-    const selectedNode = await depNodeManager.getNode(targetNodeId, config);
-    if (!selectedNode) {
-      sendJson(res, 404, { ok: false, error: 'Không tìm thấy node' });
-      return;
-    }
-
-    if (selectedNode.isLocal) {
-      let commands = [{ cmd: 'git', args: ['pull', 'origin', 'main'] }, { cmd: 'npm', args: ['install', '--omit=dev'] }];
-      try {
-        commands = depWhitelist.getCommands('update', []);
-      } catch {}
-      const results = await depRunner.runSequence(commands, { timeoutMs: 90000 });
-      const success = results.every((r) => r.ok);
-      if (success) {
-        const processName = process.env.PM2_PROCESS_NAME || config?.pm2ProcessName || 'assistant-bot';
-        setTimeout(() => {
-          execFile('pm2', ['restart', processName, '--update-env', '--max-memory-restart', '200M'], () => {});
-        }, 1500);
-      }
-      sendJson(res, 200, {
-        ok: success,
-        node: { id: selectedNode.id, name: selectedNode.name || selectedNode.id },
-        output: results,
-      });
-      return;
-    }
-
-    const remoteRes = await depNodeClient.update(selectedNode, httpClient);
-    sendJson(res, remoteRes.ok ? 200 : 502, {
-      ok: remoteRes.ok,
-      node: { id: selectedNode.id, name: selectedNode.name || selectedNode.id },
-      output: remoteRes.output || remoteRes.error,
-    });
-  } catch (err) {
-    sendJson(res, 500, { ok: false, error: err.message });
-  }
-}
-
 module.exports = {
   handleDeploymentsList,
   handleInspectRepo,
@@ -241,5 +181,4 @@ module.exports = {
   handleUndeploy,
   handleCleanCache,
   handleRestartApp,
-  handleUpdateNode,
 };
