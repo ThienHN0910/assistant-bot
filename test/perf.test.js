@@ -1,30 +1,14 @@
 const assert = require('assert');
-const http = require('http');
+const fs = require('node:fs/promises');
+const os = require('node:os');
+const path = require('node:path');
 const perf = require('../lib/perf');
 const perfCommand = require('../commands/perf');
 
 async function testPerfLatency() {
-  // Tạo một mock server nhỏ để test đo latency
-  const server = http.createServer((req, res) => {
-    setTimeout(() => {
-      res.writeHead(200, { 'Content-Type': 'text/plain' });
-      res.end('Hello Performance Benchmark');
-    }, 20); // Giả lập độ trễ 20ms
-  });
-
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const port = server.address().port;
-  const targetUrl = `http://127.0.0.1:${port}`;
-
-  try {
-    const result = await perf.measureHttpLatency(targetUrl);
-    assert.strictEqual(result.statusCode, 200, 'Status code should be 200');
-    assert(result.totalMs >= 15, 'Total ms should reflect server response time');
-    assert(result.sizeBytes > 0, 'Size bytes should be greater than 0');
-    console.log('✅ perf measureHttpLatency test passed');
-  } finally {
-    await new Promise((resolve) => server.close(resolve));
-  }
+  await assert.rejects(perf.measureHttpLatency('http://127.0.0.1:8081'), /URL/);
+  await assert.rejects(perf.measureHttpLatency('https://[::1]'), /URL/);
+  await assert.rejects(perf.measureHttpLatency('https://localhost'), /public addresses/);
 }
 
 async function testPageSpeedLocalSkip() {
@@ -41,27 +25,18 @@ async function testPerfCommand() {
 }
 
 async function testResolveTargetUrl() {
-  const config = {
-    baseDomain: 'thienhn.io.vn',
-    deployRegistryPath: './non-existent-deployments.json',
-  };
-
-  // Full URL
-  const u1 = await perfCommand.resolveTargetUrl('https://example.com/test', config);
-  assert.strictEqual(u1, 'https://example.com/test');
-
-  // Domain with dot
-  const u2 = await perfCommand.resolveTargetUrl('bot.thienhn.io.vn', config);
-  assert.strictEqual(u2, 'https://bot.thienhn.io.vn');
-
-  // Subdomain name
-  const u3 = await perfCommand.resolveTargetUrl('portfolio', config);
-  assert.strictEqual(u3, 'https://portfolio.thienhn.io.vn');
-
-  const oldPort = await perfCommand.resolveTargetUrl('8081', config);
-  assert.strictEqual(oldPort, null, 'Raw application ports are no longer public perf targets');
-
-  console.log('✅ perf resolveTargetUrl HTTPS resolution test passed');
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'assistant-perf-'));
+  const config = { baseDomain: 'example.test', deployRegistryPath: path.join(directory, 'deployments.json') };
+  try {
+    await fs.writeFile(config.deployRegistryPath, JSON.stringify([{ name: 'site', domain: 'site.example.test', status: 'online' }]));
+    assert.strictEqual(await perfCommand.resolveTargetUrl('site', config), 'https://site.example.test/');
+    assert.strictEqual(await perfCommand.resolveTargetUrl('https://site.example.test/', config), 'https://site.example.test/');
+    assert.strictEqual(await perfCommand.resolveTargetUrl('https://example.com/test', config), 'https://example.com/test');
+    assert.strictEqual(await perfCommand.resolveTargetUrl('https://site.example.test@example.com', config), null);
+    assert.strictEqual(await perfCommand.resolveTargetUrl('8081', config), null);
+  } finally {
+    await fs.rm(directory, { recursive: true, force: true });
+  }
 }
 
 async function run() {

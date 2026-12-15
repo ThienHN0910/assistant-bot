@@ -149,6 +149,7 @@ async function runTests() {
       headers: authHeaders,
       body: {
         repoUrl: 'https://github.com/example/test-repo',
+        revision: 'a'.repeat(40),
         target: 'vps',
         subdomain: 'test-node-app',
         projectName: 'test-node-app',

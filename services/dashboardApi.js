@@ -15,6 +15,7 @@ const whitelist = require('../lib/whitelist');
 const runner = require('../lib/runner');
 const perf = require('../lib/perf');
 const { resolveTargetUrl } = require('../commands/perf');
+const { dashboardAudit } = require('../lib/operationAudit');
 const { formatFileSize, readLastLines } = require('../config/utils');
 
 const authController = require('./dashboard/authController');
@@ -229,6 +230,7 @@ function createDashboardServer(config, deps = {}) {
       sendJson(res, 401, { ok: false, error: 'Yêu cầu đăng nhập Google hợp lệ (Unauthorized)' });
       return;
     }
+    dashboardAudit(config, req, res, pathname);
 
     // 6. System Status & Multi-Node Cluster Telemetry
     if (pathname === '/api/status' && req.method === 'GET') {

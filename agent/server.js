@@ -199,7 +199,8 @@ function createAgentServer(options = {}) {
         sendJson(res, 200, { ok: true, deployment: deployRes });
       } catch (err) {
         const isPayloadTooLarge = err.message && err.message.includes('maximum allowed size');
-        sendJson(res, isPayloadTooLarge ? 413 : 500, { ok: false, error: err.message });
+        const status = { ORIGIN_EXISTS: 409, INVALID_ARCHIVE: 422 }[err.code] || (isPayloadTooLarge ? 413 : 500);
+        sendJson(res, status, { ok: false, error: err.message, code: status < 500 ? err.code : undefined });
       }
       return;
     }
@@ -307,7 +308,7 @@ if (require.main === module) {
   validateWorkerConfig();
   const port = process.env.AGENT_PORT || 3001;
   const server = createAgentServer();
-  server.listen(port, '0.0.0.0', () => {
+  server.listen(port, process.env.AGENT_BIND_ADDRESS || '127.0.0.1', () => {
     console.log(`[ASSISTANT_NODE_AGENT] Listening on port ${port}`);
   });
 }

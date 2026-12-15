@@ -1,40 +1,30 @@
 const deployer = require('../lib/deployer');
 const perf = require('../lib/perf');
 const { escapeHtml } = require('../config/utils');
+const { publicWebUrl } = require('../lib/publicHttp');
 
 async function resolveTargetUrl(input, config) {
-  if (!input) return null;
-  const trimmed = input.trim();
-  if (/^\d+$/.test(trimmed)) return null;
-
-  // 1. Nếu là URL đầy đủ (http:// hoặc https://)
-  if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
-    return trimmed;
-  }
-
-  // 2. Tra cứu trong danh mục dự án đã triển khai (VPS, Vercel, Render)
-  try {
-    const deployments = await deployer.listAllDeployments(config);
-    const found = deployments.find((d) =>
-      d.name?.toLowerCase() === trimmed.toLowerCase() ||
-      d.id?.toLowerCase() === trimmed.toLowerCase() ||
-      d.domain?.toLowerCase() === trimmed.toLowerCase()
-    );
-    if (found) {
-      if (found.url) return found.url;
-      if (found.domain) return `https://${found.domain}`;
+  if (typeof input !== 'string' || !input.trim()) return null;
+  const raw = input.trim();
+  const query = raw.toLowerCase();
+  if (/^\d+$/.test(query)) return null;
+  if (query.includes('://') || query.includes('.')) {
+    try {
+      return publicWebUrl(query.includes('://') ? raw : `https://${raw}`).href;
+    } catch {
+      return null;
     }
-  } catch {}
-
-  const baseDomain = config?.baseDomain || 'thienhn.io.vn';
-
-  // 3. Nếu là domain hoặc subdomain có chứa dấu chấm (vd: bot.thienhn.io.vn)
-  if (trimmed.includes('.')) {
-    return `https://${trimmed}`;
   }
-
-  // 4. Nếu là tên subdomain ngắn (vd: portfolio -> https://portfolio.thienhn.io.vn)
-  return `https://${trimmed}.${baseDomain}`;
+  const deployments = await deployer.listAllDeployments(config);
+  const base = config.baseDomain?.toLowerCase();
+  if (!base) return null;
+  const found = deployments.find(item => {
+    const domain = item.domain?.toLowerCase();
+    if (item.status && item.status !== 'online') return false;
+    return domain?.endsWith('.' + base) && [domain, item.name?.toLowerCase(), item.id?.toLowerCase()].includes(query);
+  });
+  const fallback = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(query) && `${query}.${base}`;
+  return found || fallback ? `https://${found?.domain || fallback}/` : null;
 }
 
 module.exports = {
@@ -53,8 +43,7 @@ module.exports = {
           `<b>Cú pháp:</b> <code>/perf &lt;tên_project | domain | url&gt;</code>\n\n` +
           `<b>Ví dụ:</b>\n` +
           `• <code>/perf portfolio</code> (Đo theo tên dự án đã deploy)\n` +
-          `• <code>/perf bot.thienhn.io.vn</code> (Đo theo tên miền / subdomain)\n` +
-          `• <code>/perf https://example.com</code> (Đo theo URL bất kỳ)`
+          `• <code>/perf bot.thienhn.io.vn</code> (Đo theo tên miền / subdomain)`
         );
         return;
       }

@@ -152,12 +152,12 @@ async function testSandbox() {
     await fs.writeFile(sentinel, 'keep this site', 'utf8');
     await assert.rejects(
       sandbox.deployProject(path.join(uploadDir, 'app1.zip'), 'app1', null, { webDeployDir: webDir, baseDomain: 'thienhn.io.vn' }),
-      /already exists|archive/i
+      /already exists|archive|ZIP extraction/i
     );
     assert.strictEqual(await fs.readFile(sentinel, 'utf8'), 'keep this site');
 
     // 6. Test removeProject
-    await sandbox.removeProject('app1', { webDeployDir: webDir });
+    await sandbox.removeProject('app1', { webDeployDir: webDir }, { run: async () => ({ ok: true }) });
     const remaining = await sandbox.listDeployments(webDir);
     assert.strictEqual(remaining.length, 0, 'Deployments should be empty after removal');
     console.log('✅ sandbox removeProject test passed');
@@ -174,12 +174,12 @@ async function testSandbox() {
     const { promisify } = require('util');
     const execFileAsync = promisify(execFile);
     if (process.platform === 'win32') {
-      await execFileAsync(TAR_BIN, ['-cf', githubZipPath, '-C', wrapperZipDir, '.']);
+      await execFileAsync(TAR_BIN, ['-a', '-cf', githubZipPath, '-C', wrapperZipDir, path.basename(innerDir)]);
     } else {
-      await execFileAsync('zip', ['-r', githubZipPath, '.'], { cwd: wrapperZipDir });
+      await execFileAsync('zip', ['-r', githubZipPath, path.basename(innerDir)], { cwd: wrapperZipDir });
     }
 
-    const ghDeployRes = await sandbox.deployProject(githubZipPath, 'ghapp', null, { webDeployDir: webDir, baseDomain: 'thienhn.io.vn' });
+    const ghDeployRes = await sandbox.deployProject(githubZipPath, 'ghapp', null, { webDeployDir: webDir, baseDomain: 'thienhn.io.vn' }, 'ghapp', { activate: async () => {} });
     assert.strictEqual(ghDeployRes.ok, true);
     assert.strictEqual(ghDeployRes.type, 'static');
     const deployedIndexPath = path.join(webDir, 'ghapp', 'index.html');

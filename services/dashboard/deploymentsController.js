@@ -32,7 +32,7 @@ async function handleInspectRepo(req, res, { config, depInspector, depDeployer, 
       sendJson(res, 400, { ok: false, error: 'Thiếu repoUrl' });
       return;
     }
-    const inspection = await depInspector.inspectRepo(body.repoUrl, { client: httpClient });
+    const inspection = await depInspector.inspectRepo(body.repoUrl, { client: httpClient, pinRevision: true });
     const suggestedSubdomain = await depDeployer.resolveAvailableSubdomain(inspection.repo, config);
     sendJson(res, 200, {
       ok: true,
@@ -52,10 +52,15 @@ async function handleDeployGit(req, res, { config, depDeployer, sendJson, parseJ
       sendJson(res, 400, { ok: false, error: 'Thiếu thông tin repoUrl hoặc target' });
       return;
     }
+    if (body.target === 'vps' && !/^[a-f0-9]{40}$/i.test(body.revision)) {
+      sendJson(res, 400, { ok: false, error: 'Kiểm tra lại repository để xác nhận commit triển khai.' });
+      return;
+    }
     const result = await depDeployer.deploy(
       {
         source: 'github_public',
         repoUrl: body.repoUrl,
+        revision: body.revision,
         projectName: body.projectName || body.subdomain,
         target: body.target,
         subdomain: body.subdomain,
