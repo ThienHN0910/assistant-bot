@@ -2,7 +2,13 @@ const assert = require('assert');
 const fs = require('fs/promises');
 const path = require('path');
 const os = require('os');
-const deployer = require('../lib/deployer');
+const deploymentModule = require('../lib/deployer');
+const deployer = {
+  ...deploymentModule,
+  deploy(input, config, deps) {
+    return deploymentModule.deploy(input, config, { getPublicStatus: async () => 200, ...deps });
+  },
+};
 
 async function runTests() {
   const tmpDir = path.join(os.tmpdir(), `multi-deploy-test-${Date.now()}`);
@@ -138,7 +144,7 @@ async function runTests() {
   const githubMockDeps = {
     ...mockDeps,
     inspector: {
-      inspectRepo: async () => ({ type: 'static_pure', owner: 'user', repo: 'repo' }),
+      inspectRepo: async () => ({ type: 'static_pure', revision: 'a'.repeat(40), owner: 'user', repo: 'repo' }),
     },
     downloadGithubZip: async (owner, repo, dest) => {
       await fs.writeFile(dest, 'downloaded-zip-data');

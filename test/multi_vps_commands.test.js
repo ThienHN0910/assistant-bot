@@ -57,7 +57,7 @@ async function runTests() {
   let keyboard;
   await createTextHandler({ baseDomain: 'example.test' }, {
     nodeManager,
-    inspector: { inspectRepo: async () => ({ type: 'static_pure', owner: 'example', repo: 'site' }) },
+    inspector: { inspectRepo: async () => ({ type: 'static_pure', owner: 'example', repo: 'site', revision: 'a'.repeat(40) }) },
   })({
     from: { id: 42 }, message: { text: 'https://github.com/example/site' },
     replyWithHTML: async (_html, options) => { keyboard = options?.reply_markup?.inline_keyboard; },
@@ -81,6 +81,7 @@ async function runTests() {
       answerCbQuery: async () => {}, replyWithHTML: async () => {}, reply: async () => {},
     });
     assert.strictEqual(input.nodeId, 'oracle-worker');
+    assert.strictEqual(input.revision, 'a'.repeat(40));
   } finally {
     deployer.deploy = originalDeploy;
     deployStore.deletePending(selected.callback_data.split(':')[1]);

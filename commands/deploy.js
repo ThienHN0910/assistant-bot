@@ -67,6 +67,11 @@ async function handleGitDeploy(ctx, deployId, target, config, nodeId = 'gcp-mast
       return;
     }
 
+    if (target === 'vps' && !pending.inspection?.revision) {
+      await ctx.replyWithHTML('⚠️ Vui lòng dán lại link GitHub để xác nhận phiên bản triển khai.');
+      return;
+    }
+
     if (target === 'both') {
       const feSub = pending.subdomain;
       const beSub = `api-${pending.subdomain}`;
@@ -123,6 +128,7 @@ async function handleGitDeploy(ctx, deployId, target, config, nodeId = 'gcp-mast
       {
         source: 'github_public',
         repoUrl: pending.repoUrl,
+        revision: pending.inspection?.revision,
         projectName: pending.projectName,
         target,
         subdomain: pending.subdomain,

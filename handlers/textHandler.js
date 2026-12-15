@@ -84,6 +84,7 @@ function buildGitDeployMessage(repoUrl, projectName, subdomain, baseDomain, vali
   const html =
     headerTitle +
     `• Repo: <code>${escapeHtml(repoUrl)}</code>\n` +
+    (inspection?.revision ? `• Commit: <code>${escapeHtml(inspection.revision.slice(0, 12))}</code>\n` : '') +
     `• Dự án: <b>${escapeHtml(projectName)}</b>\n` +
     typeDescription +
     `<b>Bấm 1-chạm để triển khai ngay hoặc tùy chỉnh subdomain:</b>`;
@@ -157,7 +158,7 @@ function createTextHandler(config, deps = {}) {
         const depInspector = deps.inspector || repoInspector;
         let inspection = null;
         try {
-          inspection = await depInspector.inspectRepo(repoUrl, { client: deps.client });
+          inspection = await depInspector.inspectRepo(repoUrl, { client: deps.client, pinRevision: true });
         } catch {}
 
         const repoType = inspection?.type || null;

@@ -11,3 +11,5 @@ logs/
 data/*.json
 !data/*.example.json
 data/uploads/
+*.jsonl
+*.jsonl.1

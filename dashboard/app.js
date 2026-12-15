@@ -1056,7 +1056,7 @@ Sử dụng các nút bấm bên dưới hoặc gõ lệnh để thao tác.`,
               const feRes = await apiRequest('/api/deployments/deploy-git', {
                 method: 'POST',
                 body: JSON.stringify({
-                  repoUrl: newDeploy.value.repoUrl,
+                  repoUrl: newDeploy.value.inspection.repoUrl,
                   target: 'vercel',
                   subdomain: newDeploy.value.subdomain,
                 }),
@@ -1064,7 +1064,7 @@ Sử dụng các nút bấm bên dưới hoặc gõ lệnh để thao tác.`,
               const beRes = await apiRequest('/api/deployments/deploy-git', {
                 method: 'POST',
                 body: JSON.stringify({
-                  repoUrl: newDeploy.value.repoUrl,
+                  repoUrl: newDeploy.value.inspection.repoUrl,
                   target: 'render',
                   subdomain: `api-${newDeploy.value.subdomain}`,
                 }),
@@ -1079,7 +1079,8 @@ Sử dụng các nút bấm bên dưới hoặc gõ lệnh để thao tác.`,
               }
             } else {
               const deployPayload = {
-                repoUrl: newDeploy.value.repoUrl,
+                repoUrl: newDeploy.value.inspection.repoUrl,
+                revision: newDeploy.value.inspection.revision,
                 target: newDeploy.value.target,
                 subdomain: newDeploy.value.subdomain,
               };

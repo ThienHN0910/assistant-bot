@@ -20,7 +20,7 @@ async function testVercelFileDeploy() {
 
   // Create zip file
   if (process.platform === 'win32') {
-    await execFileAsync(TAR_BIN, ['-cf', zipPath, '-C', sourceFolder, '.']);
+    await execFileAsync(TAR_BIN, ['-a', '-cf', zipPath, '-C', sourceFolder, '.']);
   } else {
     await execFileAsync('zip', ['-r', zipPath, '.'], { cwd: sourceFolder });
   }

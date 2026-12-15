@@ -1,6 +1,7 @@
 const { Telegraf } = require("telegraf");
 const { getConfig } = require("./config/env");
 const { createAuthMiddleware } = require("./config/middleware");
+const { telegramAudit } = require("./lib/operationAudit");
 const startCommand = require("./commands/start");
 const statusCommand = require("./commands/status");
 const ipCommand = require("./commands/ip");
@@ -31,6 +32,7 @@ async function startBot() {
 
     // Middleware bảo mật: chỉ cho phép 1 Telegram ID đã cấu hình.
     bot.use(createAuthMiddleware(config));
+    bot.use(telegramAudit(config));
 
     // Đăng ký command handler theo mô-đun xuất ra object { name, execute }
     const modules = [

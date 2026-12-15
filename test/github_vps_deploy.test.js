@@ -1,7 +1,13 @@
 const assert = require('assert');
 const fs = require('fs/promises');
 const path = require('path');
-const deployer = require('../lib/deployer');
+const deploymentModule = require('../lib/deployer');
+const deployer = {
+  ...deploymentModule,
+  deploy(input, config, deps) {
+    return deploymentModule.deploy(input, config, { getPublicStatus: async () => 200, ...deps });
+  },
+};
 
 async function testGithubVpsDeploy() {
   const testRoot = path.join(__dirname, 'test_gh_vps_env');
@@ -37,10 +43,10 @@ async function testGithubVpsDeploy() {
     deleteDnsRecord: async () => ({ ok: true }),
   };
 
-  let sandboxDeployed = false;
+  let originInstallations = 0;
   const mockSandbox = {
     deployProject: async (src, name, port, cfg) => {
-      sandboxDeployed = true;
+      originInstallations++;
       assert.strictEqual(name, 'landing');
       return {
         ok: true,
@@ -59,35 +65,41 @@ async function testGithubVpsDeploy() {
     inspectRepo: async (url) => ({
       ok: true,
       type: 'static_pure',
+      revision: 'a'.repeat(40),
       title: 'Web tĩnh thuần (HTML/CSS/JS)',
     }),
   };
 
   // Mock GitHub archive downloader: creates a zip file with index.html
-  const mockDownloader = async (owner, repo, destPath) => {
+  const mockDownloader = async (owner, repo, destPath, _client, revision) => {
+    assert.strictEqual(revision, 'a'.repeat(40));
     await fs.writeFile(destPath, 'PK mock zip content with index.html', 'utf8');
     return destPath;
   };
 
-  // 1. Deploy static GitHub repo to VPS should succeed
-  const result = await deployer.deploy(
-    {
-      source: 'github_public',
-      repoUrl: 'https://github.com/my-user/landing',
-      projectName: 'landing',
-      target: 'vps',
-    },
-    config,
-    {
-      cloudflare: mockCloudflare,
-      sandbox: mockSandbox,
-      inspector: mockInspector,
-      downloadGithubZip: mockDownloader,
-    }
+  const input = {
+    source: 'github_public',
+    repoUrl: 'https://github.com/my-user/landing',
+    projectName: 'landing',
+    target: 'vps',
+  };
+  const dependencies = {
+    cloudflare: mockCloudflare,
+    sandbox: mockSandbox,
+    inspector: mockInspector,
+    downloadGithubZip: mockDownloader,
+  };
+  await assert.rejects(
+    deployer.deploy(input, config, { ...dependencies, getPublicStatus: async () => 503 }),
+    /readiness has not been confirmed/,
   );
+  const [pending] = await deployer.loadRegistry(registryPath);
+  assert.strictEqual(pending.status, 'failed_readiness');
+  assert.strictEqual(pending.dnsRecordId, 'rec-a-landing');
+  const result = await deployer.deploy(input, config, dependencies);
 
   assert.strictEqual(result.ok, true);
-  assert.strictEqual(sandboxDeployed, true);
+  assert.strictEqual(originInstallations, 1);
   assert.strictEqual(cfRecordCreated, true);
   assert.strictEqual(result.deployment.target, 'vps');
   assert.strictEqual(result.deployment.domain, 'landing.thienhn.io.vn');

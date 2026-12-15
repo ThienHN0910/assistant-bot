@@ -1,7 +1,14 @@
 const si = require('systeminformation');
-const { formatBytes, formatPercent } = require('../config/utils');
+const { formatBytes, formatPercent, escapeHtml } = require('../config/utils');
+const { getNodes } = require('../lib/nodeManager');
+const { getMetrics } = require('../lib/nodeClient');
+const { loadRegistry } = require('../lib/deployer');
+const { getPublicStatus } = require('../lib/publicHttp');
 
 let intervalId = null;
+let startupTimer = null;
+let checking = false;
+const targetStates = new Map();
 
 // Trạng thái cảnh báo hiện tại (State-based / Edge-triggered)
 // Chỉ gửi tin nhắn 1 lần duy nhất khi chuyển trạng thái (Normal -> Critical)
@@ -20,6 +27,44 @@ function resetAlertState() {
   alertState.ram = false;
   alertState.disk = false;
   highCpuCycles = 0;
+  targetStates.clear();
+}
+
+async function checkDeploymentHealth(bot, config, deps = {}) {
+  const [nodes, deployments] = await Promise.all([
+    (deps.getNodes || getNodes)(config),
+    (deps.loadRegistry || loadRegistry)(config.deployRegistryPath),
+  ]);
+  const targets = [
+    ...nodes.filter(node => !node.isLocal).map(node => ({
+      key: `node:${node.id}`,
+      name: node.name || node.id,
+      check: async () => (await (deps.getMetrics || getMetrics)(node)).ok === true,
+    })),
+    ...deployments.filter(site => site.status === 'online' && site.domain).map(site => ({
+      key: `site:${site.domain}`,
+      name: site.domain,
+      check: async () => {
+        const status = await (deps.getPublicStatus || getPublicStatus)(`https://${site.domain}/`);
+        return status >= 200 && status < 400;
+      },
+    })),
+  ];
+  const active = new Set(targets.map(target => target.key));
+  for (const key of targetStates.keys()) {
+    if (!active.has(key)) targetStates.delete(key);
+  }
+  for (const target of targets) {
+    const state = targetStates.get(target.key) || { misses: 0, alerted: false };
+    targetStates.set(target.key, state);
+    const reachable = await target.check().catch(() => false);
+    state.misses = reachable ? 0 : state.misses + 1;
+    if (state.misses >= 2 && !state.alerted) {
+      state.alerted = await sendTelegramMessage(bot, config, `⚠️ Không thể kết nối <b>${escapeHtml(target.name)}</b> qua hai lần kiểm tra.`);
+    } else if (reachable && state.alerted) {
+      state.alerted = !(await sendTelegramMessage(bot, config, `✅ <b>${escapeHtml(target.name)}</b> đã hoạt động trở lại.`));
+    }
+  }
 }
 
 async function checkSystemHealth(bot, config, deps = {}) {
@@ -124,23 +169,33 @@ async function sendTelegramMessage(bot, config, message) {
       await bot.telegram.sendMessage(config.authorizedTelegramId, message, {
         parse_mode: 'HTML',
       });
+      return true;
     } catch (sendErr) {
       console.error('[WATCHDOG_SEND_ALERT_ERROR]', sendErr.message || sendErr);
     }
   }
+  return false;
 }
 
 function startWatchdog(bot, config, intervalMs = 5 * 60 * 1000) {
   if (intervalId) return;
 
   // Chạy kiểm tra lần đầu sau 10 giây khi bot khởi động
-  setTimeout(() => {
-    checkSystemHealth(bot, config);
-  }, 10000);
-
-  intervalId = setInterval(() => {
-    checkSystemHealth(bot, config);
-  }, intervalMs);
+  async function check() {
+    if (checking) return;
+    checking = true;
+    try {
+      await checkSystemHealth(bot, config);
+      await checkDeploymentHealth(bot, config);
+    } catch (error) {
+      console.error('[WATCHDOG_TARGET_CHECK]', error.message);
+    } finally {
+      checking = false;
+    }
+  }
+  startupTimer = setTimeout(check, 10000);
+  startupTimer.unref();
+  intervalId = setInterval(check, intervalMs);
 
   if (intervalId.unref) {
     intervalId.unref();
@@ -149,6 +204,8 @@ function startWatchdog(bot, config, intervalMs = 5 * 60 * 1000) {
 }
 
 function stopWatchdog() {
+  clearTimeout(startupTimer);
+  startupTimer = null;
   if (intervalId) {
     clearInterval(intervalId);
     intervalId = null;
@@ -157,6 +214,7 @@ function stopWatchdog() {
 }
 
 module.exports = {
+  checkDeploymentHealth,
   checkSystemHealth,
   startWatchdog,
   stopWatchdog,

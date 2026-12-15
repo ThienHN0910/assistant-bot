@@ -1,7 +1,13 @@
 const assert = require('assert');
 const fs = require('fs/promises');
 const path = require('path');
-const deployer = require('../lib/deployer');
+const deploymentModule = require('../lib/deployer');
+const deployer = {
+  ...deploymentModule,
+  deploy(input, config, deps) {
+    return deploymentModule.deploy(input, config, { getPublicStatus: async () => 200, ...deps });
+  },
+};
 const vercel = require('../lib/providers/vercel');
 const render = require('../lib/providers/render');
 
@@ -52,10 +58,14 @@ async function testDeployer() {
       async () => {
         await deployer.deploy(
           { source: 'github_public', repoUrl: 'https://github.com/user/repo', projectName: 'my-app', target: 'vps' },
-          allConfig
+          { ...allConfig, vpsPublicIp: '1.2.3.4', cloudflareApiToken: 'test', cloudflareZoneId: 'test' },
+          {
+            cloudflare: { isEnabled: () => true, resolveFullDomain: (name, domain) => `${name}.${domain}` },
+            inspector: { inspectRepo: async () => ({ type: 'frontend_spa' }) },
+          }
         );
       },
-      /Không hỗ trợ deploy link GitHub public trực tiếp lên VPS/,
+      /không hỗ trợ build trực tiếp trên VPS/i,
       'Should reject github_public to vps'
     );
     console.log('✅ deployer rejection of github_public on vps test passed');
