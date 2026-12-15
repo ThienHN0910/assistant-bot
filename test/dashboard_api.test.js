@@ -3,6 +3,8 @@ const axios = require('axios');
 const path = require('path');
 const fs = require('fs/promises');
 const crypto = require('crypto');
+const deployer = require('../lib/deployer');
+const sandbox = require('../lib/sandbox');
 const {
   createDashboardServer,
   createSessionToken,
@@ -35,6 +37,7 @@ async function testDashboardApi() {
     sessionSecret,
     dashboardAllowedOrigin: 'https://dashboard.example.invalid',
     deployRegistryPath: registryPath,
+    webDeployDir: path.join(testRoot, 'web'),
     baseDomain: 'thienhn.io.vn',
   };
 
@@ -89,7 +92,18 @@ async function testDashboardApi() {
     }),
   };
 
-  const server = createDashboardServer(config, { axios: mockHttpClient, inspector: mockInspector });
+  const testDeployer = {
+    ...deployer,
+    undeploy: (name, settings) => deployer.undeploy(name, settings, {
+      sandbox: {
+        ...sandbox,
+        removeProject: (project, projectConfig) => sandbox.removeProject(project, projectConfig, {
+          run: async () => ({ ok: true }),
+        }),
+      },
+    }),
+  };
+  const server = createDashboardServer(config, { axios: mockHttpClient, inspector: mockInspector, deployer: testDeployer });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const testPort = server.address().port;
   config.dashboardPort = testPort;
