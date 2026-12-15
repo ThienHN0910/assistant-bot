@@ -770,6 +770,25 @@ Sử dụng các nút bấm bên dưới hoặc gõ lệnh để thao tác.`,
         const executingUndeploy = ref(false);
         const undeployTargetName = ref('');
 
+        async function recoverDeployment(deployment, action) {
+          const fields = { name: deployment.name, action };
+          if (action === 'redeploy') {
+            const filename = window.prompt('Tên ZIP tĩnh đã tải lên Master');
+            if (!filename?.trim()) return;
+            fields.zipName = filename.trim();
+          }
+          if (action !== 'retry' && !window.confirm(`Chuyển bản phát hành của ${deployment.name}?`)) return;
+          try {
+            const response = await apiRequest('/api/deployments/recovery', { method: 'POST', body: JSON.stringify(fields) });
+            if (!response.ok) throw new Error(response.error || 'Thao tác thất bại');
+            showToast(`Đã cập nhật ${deployment.name}`);
+          } catch (error) {
+            showToast(error.message, 'error');
+          } finally {
+            await fetchData();
+          }
+        }
+
         function confirmUndeploy(name) {
           undeployTargetName.value = name;
           showUndeployModal.value = true;
@@ -847,24 +866,31 @@ Sử dụng các nút bấm bên dưới hoặc gõ lệnh để thao tác.`,
           }
         }
 
+        async function showUpdateStatus() {
+          try {
+            const reply = await apiRequest('/api/update?status=1&nodeId=' + encodeURIComponent(opsTargetNode.value));
+            if (!reply.ok) throw new Error(reply.error);
+            terminalOutput.value = reply.results.map(item => [item.node, item.status, item.revision, item.message].filter(Boolean).join(' ')).join('\n');
+          } catch (error) {
+            showToast(error.message, 'error');
+          }
+        }
+
         async function triggerUpdate() {
-          if (!confirm(`Bắt đầu chạy /update trên [${opsTargetNode.value}]? (Quá trình có thể mất ~30 giây)`)) return;
           executingOp.value = true;
           currentOpName.value = 'update';
           try {
-            const res = await apiRequest('/api/update', {
+            const preview = await apiRequest('/api/update');
+            if (!preview.ok) throw new Error(preview.error);
+            if (!confirm('Update ' + opsTargetNode.value + ' to CI commit ' + preview.revision + '?')) return;
+            const result = await apiRequest('/api/update', {
               method: 'POST',
-              body: JSON.stringify({ nodeId: opsTargetNode.value }),
+              body: JSON.stringify({ nodeId: opsTargetNode.value, revision: preview.revision }),
             });
-            if (res.ok) {
-              showToast('Cập nhật thành công!');
-              terminalOutput.value = typeof res.output === 'string' ? res.output : JSON.stringify(res.output, null, 2);
-            } else {
-              showToast(res.error || 'Lỗi cập nhật', 'error');
-              terminalOutput.value = res.output || res.error || 'Thất bại';
-            }
-          } catch (err) {
-            showToast(err.message, 'error');
+            if (!result.ok) throw new Error(result.error);
+            await showUpdateStatus();
+          } catch (error) {
+            showToast(error.message, 'error');
           } finally {
             executingOp.value = false;
             currentOpName.value = '';
@@ -1251,6 +1277,8 @@ Sử dụng các nút bấm bên dưới hoặc gõ lệnh để thao tác.`,
           executingUndeploy,
           undeployTargetName,
           confirmUndeploy,
+          recoverDeployment,
+          showUpdateStatus,
           executeUndeploy,
 
           // Operations Hub (/restart, /cleancache, /update)

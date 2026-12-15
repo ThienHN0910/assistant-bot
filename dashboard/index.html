@@ -1053,6 +1053,8 @@
                     <span class="w-1.5 h-1.5 rounded-full bg-current"></span>
                     {{ dep.status === 'online' ? 'Online' : (dep.status || 'Chưa xác minh') }}
                   </span>
+                  <div v-if="dep.lastError" class="mt-1 text-xs text-slate-400 break-words">{{ dep.lastError }}</div>
+                  <div v-if="dep.status === 'origin_review_required'" class="mt-1 text-xs text-amber-300">Kiểm tra Worker và Nginx trước khi thử lại.</div>
                 </td>
 
                 <!-- Deployed At -->
@@ -1063,6 +1065,12 @@
                 <!-- Actions -->
                 <td class="px-6 py-4 text-right">
                   <div class="flex items-center justify-end gap-2">
+                    <button v-if="['failed_dns', 'failed_readiness', 'provisioning_dns', 'provisioning_readiness'].includes(dep.status)"
+                            @click="recoverDeployment(dep, 'retry')" class="text-xs text-amber-300">Thử lại</button>
+                    <button v-if="dep.target === 'vps' && dep.type === 'static' && dep.status === 'online' && dep.dnsRecordId"
+                            @click="recoverDeployment(dep, 'redeploy')" class="text-xs text-emerald-300">Đổi bản</button>
+                    <button v-if="dep.hasPreviousRelease && dep.status === 'online'"
+                            @click="recoverDeployment(dep, 'rollback')" class="text-xs text-amber-200">Quay lại</button>
                     <button 
                       @click="openPerfModal(dep)"
                       class="px-2.5 py-1.5 bg-amber-500/10 hover:bg-amber-500/20 text-amber-400 border border-amber-500/20 rounded-lg text-xs font-medium flex items-center gap-1 transition-all"
@@ -1165,6 +1173,7 @@
                 <span :class="{ 'animate-spin': executingOp && currentOpName === 'update' }">🚀</span>
                 <span>Thực Thi /update</span>
               </button>
+              <button @click="showUpdateStatus" class="mt-3 text-xs text-slate-300">Xem kết quả cập nhật</button>
             </div>
           </div>
         </div>
@@ -1823,6 +1832,6 @@
   </div>
 
   <!-- MODULAR VUE 3 APPLICATION SCRIPT -->
-  <script src="/app.js?v=2.4.0"></script>
+  <script src="/app.js?v=2.5.0"></script>
 </body>
 </html>

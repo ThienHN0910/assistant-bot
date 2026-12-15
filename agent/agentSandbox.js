@@ -1,4 +1,5 @@
 const { installStaticSite } = require('./staticArchive');
+const { switchSiteRelease, finishSiteRelease } = require('./siteRelease');
 const fs = require('fs/promises');
 const path = require('path');
 const os = require('os');
@@ -204,6 +205,28 @@ async function deployZipPayload(zipBuffer, projectName, subdomain, options = {})
   };
 }
 
+async function releaseProject(archive, project, domain, options = {}) {
+  if (!/^[a-z0-9][a-z0-9-]{0,62}$/.test(project)) throw new Error('Invalid project name');
+  const { availablePath, enabledPath } = resolveNginxPaths(project, options);
+  return switchSiteRelease({
+    archive, project, domain,
+    webRoot: resolveWebDeployDir(options),
+    configFile: availablePath,
+    activate: contents => activateNginxConfig(availablePath, contents, { ...options, enabledPath }),
+  });
+}
+
+async function finalizeRelease(project, token, accept, options = {}) {
+  if (!/^[a-z0-9][a-z0-9-]{0,62}$/.test(project)) throw new Error('Invalid project name');
+  const { availablePath, enabledPath } = resolveNginxPaths(project, options);
+  return finishSiteRelease({
+    project, token, accept,
+    webRoot: resolveWebDeployDir(options),
+    configFile: availablePath,
+    activate: contents => activateNginxConfig(availablePath, contents, { ...options, enabledPath }),
+  });
+}
+
 async function removeProject(projectName, options = {}) {
   if (typeof projectName !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(projectName)) {
     throw new Error('Invalid project name');
@@ -220,22 +243,9 @@ async function removeProject(projectName, options = {}) {
   } catch {}
 
   await fs.rm(targetDir, { recursive: true, force: true });
+  await fs.rm(path.join(webDeployDir, '.assistant-releases', sanitizedName), { recursive: true, force: true });
 
   return { ok: true, projectName: sanitizedName };
-}
-
-async function runSelfUpdate(options = {}) {
-  const command = options.execFile || execFileAsync;
-  try {
-    const pull = await command('git', ['pull', '--ff-only', 'origin', 'main'], {
-      cwd: path.resolve(__dirname, '..'), timeout: 30000,
-    });
-    const npmRes = await command('npm', ['ci', '--omit=dev'], { cwd: __dirname, timeout: 60000 });
-    const npmOut = (npmRes.stdout || '').trim();
-    return { ok: true, output: `${pull.stdout.trim()}${npmOut ? `\n${npmOut}` : ''}` };
-  } catch (err) {
-    return { ok: false, error: err.message };
-  }
 }
 
 function restartSelf(options = {}) {
@@ -288,6 +298,8 @@ async function cleanCacheAndLogs() {
 }
 
 module.exports = {
+  releaseProject,
+  finalizeRelease,
   runCmd,
   generateNginxVhost,
   activateNginxConfig,
@@ -296,7 +308,6 @@ module.exports = {
   resolveUploadDir,
   deployZipPayload,
   removeProject,
-  runSelfUpdate,
   restartSelf,
   getProcessList,
   getAgentLogs,

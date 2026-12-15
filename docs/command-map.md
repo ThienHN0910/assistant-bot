@@ -14,12 +14,14 @@ All Telegram commands, callbacks and text go through the configured Telegram ID 
 | `/notes [clear]` | Reads the last ten note lines or clears the file. Plain text adds time-stamped notes. |
 | `/deploy` | Lists already uploaded ZIPs and offers target node selection. A pasted GitHub link opens an inspection and confirmation flow with rename and cancel. |
 | `/deploy_web <project> <file.zip>` | Deploys an already uploaded ZIP directly to the Master. |
-| `/web_list` | Combines Deployment Registry rows with legacy deployments and offers refresh, measurement and confirmed removal. |
+| `/web_list [retry <project>]` | Lists deployments with their last error, recovery, refresh, measurement and confirmed removal actions. |
 | `/web_remove <project>` | Directly asks the coordinator to remove a deployment and its owned DNS record. |
 | `/perf <project, domain or URL>` | Measures HTTP response timings, then retrieves PageSpeed data. Public URLs including paths are supported. |
 | `/sh [node] <alias>` | Runs a named allowlisted operation on the Master or Worker with a timeout. |
 | `/restart [node]` | Restarts the Master bot process or the selected Worker Agent. |
-| `/update [node or all]` | Updates a selected service. For all nodes, the Workers update before the Master. |
+| `/update [node or all]` | Previews a CI-verified commit and provides an exact confirmation command. Workers must pass health checks before the Master updates. |
+| `/update status [node or all]` | Shows the recorded update outcome, including rollback. |
+| `/redeploy <project> <file.zip or rollback>` | Previews a same-domain static release change and asks for confirmation. |
 | `/cleancache [node or all]` | Clears Linux cache and PM2 logs. The output reports results per node. |
 
 ## Dashboard and worker
