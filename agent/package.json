@@ -8,7 +8,7 @@
   },
   "dependencies": {
     "dotenv": "^17.4.2",
-    "systeminformation": "^5.23.5",
+    "systeminformation": "^6.0.0",
     "yauzl": "^3.4.0"
   },
   "engines": {
