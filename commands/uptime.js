@@ -33,7 +33,10 @@ module.exports = {
             if (!nodes.length) { await ctx.replyWithHTML('⚠️ Node không tồn tại.'); return; }
             const blocks = await Promise.all(nodes.map(async (node) => {
                 const label = escapeHtml(node.name || node.id);
-                if (node.isLocal) return `${label}: ${formatDuration((deps.si || si).time().uptime)}`;
+                if (node.isLocal) {
+                    const clock = await (deps.si || si).time();
+                    return `${label}: ${formatDuration(clock.uptime)}`;
+                }
                 try {
                     const result = await (deps.nodeClient || nodeClient).getMetrics(node);
                     return result.ok ? `${label}: ${formatDuration(result.metrics?.uptimeSeconds || 0)}` : `${label}: offline`;
