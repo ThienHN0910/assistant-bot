@@ -105,80 +105,27 @@ async function testNodesCommand() {
 }
 
 async function testUpdateMultiNode() {
-  const updateCmd = require('../commands/update');
-
-  const mockNodeManager = {
-    getNodes: async () => [
-      { id: 'gcp-master', name: 'GCP Master', ip: '104.1.2.3', isLocal: true },
-      { id: 'oracle-worker', name: 'Oracle VM', ip: '140.4.5.6', isLocal: false },
-    ],
-    getNode: async (id) => {
-      if (id === 'oracle-worker') {
-        return { id: 'oracle-worker', name: 'Oracle VM', ip: '140.4.5.6', isLocal: false };
-      }
-      if (id === 'gcp-master') {
-        return { id: 'gcp-master', name: 'GCP Master', ip: '104.1.2.3', isLocal: true };
-      }
-      return null;
+  const { startUpdate } = require('../lib/serviceUpdates');
+  const revision = 'a'.repeat(40);
+  const order = [];
+  let result = 'healthy';
+  const deps = {
+    nodeManager: { getNodes: async () => [{ id: 'gcp-master', isLocal: true }, { id: 'oracle-worker' }] },
+    nodeClient: {
+      update: async (node, sha) => { order.push(node.id); return { ok: true, update: { revision: sha } }; },
+      updateStatus: async () => ({ revision, status: result }),
+    },
+    serviceRelease: {
+      verifiedRevision: async () => revision,
+      queueUpdate: async (role, sha) => { order.push(role); return { revision: sha, status: 'queued' }; },
     },
   };
-
-  let remoteUpdatedNode = null;
-  const mockNodeClient = {
-    update: async (node) => {
-      remoteUpdatedNode = node;
-      return { ok: true, output: 'Remote updated successfully' };
-    },
-  };
-
-  let localSequenceRun = false;
-  const mockRunner = {
-    runSequence: async (commands) => {
-      localSequenceRun = true;
-      return commands.map((c) => ({ ok: true, stdout: 'ok', code: 0 }));
-    },
-  };
-
-  // 1. Remote update: /update oracle-worker
-  const repliesRemote = [];
-  await updateCmd.execute(
-    {
-      message: { text: '/update oracle-worker' },
-      replyWithHTML: async (text) => { repliesRemote.push(text); },
-    },
-    {},
-    {
-      nodeManager: mockNodeManager,
-      nodeClient: mockNodeClient,
-    }
-  );
-
-  assert.strictEqual(remoteUpdatedNode?.id, 'oracle-worker', 'Should update remote node oracle-worker');
-  assert(repliesRemote.some((r) => r.includes('Oracle VM') && r.includes('thành công')), 'Should notify remote update success');
-  console.log('✅ update remote node test passed');
-
-  // 2. All update: /update all
-  remoteUpdatedNode = null;
-  localSequenceRun = false;
-  const repliesAll = [];
-  await updateCmd.execute(
-    {
-      message: { text: '/update all' },
-      replyWithHTML: async (text) => { repliesAll.push(text); },
-    },
-    {},
-    {
-      nodeManager: mockNodeManager,
-      nodeClient: mockNodeClient,
-      runner: mockRunner,
-      exec: (cmd, cb) => { if (cb) cb(null); },
-      restartDelay: 10,
-    }
-  );
-
-  assert.strictEqual(remoteUpdatedNode?.id, 'oracle-worker', 'Should have updated remote node');
-  assert.strictEqual(localSequenceRun, true, 'Should have run local update sequence');
-  console.log('✅ update all nodes test passed');
+  await startUpdate('all', revision, {}, deps);
+  assert.deepStrictEqual(order, ['oracle-worker', 'master']);
+  result = 'rolled_back';
+  order.length = 0;
+  await assert.rejects(startUpdate('all', revision, {}, deps), /rolled_back/);
+  assert.deepStrictEqual(order, ['oracle-worker']);
 }
 
 async function testDeployZipMultiVpsOptions() {

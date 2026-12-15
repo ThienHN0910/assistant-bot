@@ -3,6 +3,7 @@ const path = require('path');
 const crypto = require('crypto');
 const si = require('systeminformation');
 const agentSandbox = require('./agentSandbox');
+const serviceRelease = require('./serviceRelease');
 
 // Load worker settings from the agent directory, then let the repository .env take precedence.
 // A missing dotenv dependency must fail startup instead of silently dropping the worker secret and deploy path.
@@ -163,7 +164,7 @@ function createAgentServer(options = {}) {
     const pathname = urlObj.pathname;
 
     if (pathname === '/api/health' && req.method === 'GET') {
-      sendJson(res, 200, { ok: true, status: 'healthy', version: '2.0.0' });
+      sendJson(res, 200, { ok: true, status: 'healthy', version: '2.0.0', revision: serviceRelease.startupRevision });
       return;
     }
 
@@ -205,6 +206,27 @@ function createAgentServer(options = {}) {
       return;
     }
 
+    if ((pathname === '/api/redeploy' || pathname === '/api/rollback') && req.method === 'POST') {
+      try {
+        const archive = pathname === '/api/redeploy' ? await parseBufferBody(req, maxZipBytes) : null;
+        const result = await sandbox.releaseProject(archive, req.headers['x-project-name'], req.headers['x-project-domain']);
+        sendJson(res, 200, result);
+      } catch (error) {
+        sendJson(res, error.uncertain ? 500 : 409, { ok: false, error: error.message });
+      }
+      return;
+    }
+
+    if (pathname === '/api/release/confirm' && req.method === 'POST') {
+      try {
+        const { name, token, accept } = await parseJsonBody(req, 4096);
+        sendJson(res, 200, await sandbox.finalizeRelease(name, token, accept));
+      } catch (error) {
+        sendJson(res, 409, { ok: false, error: error.message });
+      }
+      return;
+    }
+
     if (pathname === '/api/undeploy' && req.method === 'POST') {
       try {
         const body = await parseJsonBody(req, maxJsonBytes);
@@ -224,15 +246,20 @@ function createAgentServer(options = {}) {
 
     if (pathname === '/api/update' && req.method === 'POST') {
       try {
-        const result = await sandbox.runSelfUpdate();
-        sendJson(res, result.ok ? 200 : 500, { ok: result.ok, update: result });
-        if (result.ok && options.autoRestart !== false) {
-          setTimeout(() => {
-            if (typeof sandbox.restartSelf === 'function') sandbox.restartSelf();
-          }, 500);
-        }
+        const { revision } = await parseJsonBody(req, 4096);
+        const result = await (options.serviceRelease || serviceRelease).queueUpdate('worker', revision);
+        sendJson(res, 202, { ok: true, update: result });
       } catch (err) {
-        sendJson(res, 500, { ok: false, error: err.message });
+        sendJson(res, 409, { ok: false, error: err.message });
+      }
+      return;
+    }
+
+    if (pathname === '/api/update/status' && req.method === 'GET') {
+      try {
+        sendJson(res, 200, await (options.serviceRelease || serviceRelease).updateStatus());
+      } catch (error) {
+        sendJson(res, 500, { ok: false, error: error.message });
       }
       return;
     }

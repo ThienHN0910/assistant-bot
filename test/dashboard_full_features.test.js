@@ -150,6 +150,10 @@ async function runTests() {
     whitelist: mockWhitelist,
     runner: mockRunner,
     perf: mockPerf,
+    updates: { queueUpdate: async (node, revision) => {
+      assert.strictEqual(revision, 'a'.repeat(40));
+      return [{ node, revision, status: 'queued' }];
+    } },
   });
 
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -277,8 +281,8 @@ async function runTests() {
       path: '/api/update',
       method: 'POST',
       headers: { Authorization: `Bearer ${validToken}`, 'Content-Type': 'application/json' },
-    }, { nodeId: 'oracle-worker' });
-    assert.strictEqual(res.status, 200);
+    }, { nodeId: 'oracle-worker', revision: 'a'.repeat(40) });
+    assert.strictEqual(res.status, 202);
     assert.strictEqual(res.data.ok, true);
 
     // Local update
@@ -288,8 +292,8 @@ async function runTests() {
       path: '/api/update',
       method: 'POST',
       headers: { Authorization: `Bearer ${validToken}`, 'Content-Type': 'application/json' },
-    }, { nodeId: 'gcp-master' });
-    assert.strictEqual(res.status, 200);
+    }, { nodeId: 'gcp-master', revision: 'a'.repeat(40) });
+    assert.strictEqual(res.status, 202);
     assert.strictEqual(res.data.ok, true);
 
     console.log('--- Testing /api/sh ---');

@@ -50,7 +50,6 @@ async function runTests() {
       domain: `${subdomain}.thienhn.io.vn`,
     }),
     removeProject: async (projectName) => ({ ok: true, projectName }),
-    runSelfUpdate: async () => ({ ok: true, output: 'Already up to date.' }),
     restartSelf: () => { restartCalled = true; },
     getProcessList: async () => ({ ok: true, processes: [{ pid: 7, name: 'node' }] }),
     getAgentLogs: async (lines) => ({ ok: true, log: `last ${lines} lines` }),
@@ -61,6 +60,7 @@ async function runTests() {
   const server = createAgentServer({
     secret,
     sandbox: mockSandbox,
+    serviceRelease: { queueUpdate: async (role, revision) => ({ role, revision }) },
     autoRestart: false,
     maxJsonBytes: 100,
     maxZipBytes: 200,
@@ -163,15 +163,15 @@ async function runTests() {
     assert.strictEqual(undeploySuccess.data.ok, true);
     assert.strictEqual(undeploySuccess.data.removed.projectName, 'demo-site');
 
-    // 10. Self-update -> 200
+    // 10. Queue an exact release revision
     const updateRes = await makeRequest(server, {
       path: '/api/update',
       method: 'POST',
       headers: { 'X-Agent-Secret': secret },
-    });
-    assert.strictEqual(updateRes.status, 200);
+    }, JSON.stringify({ revision: 'a'.repeat(40) }));
+    assert.strictEqual(updateRes.status, 202);
     assert.strictEqual(updateRes.data.ok, true);
-    assert.strictEqual(updateRes.data.update.output, 'Already up to date.');
+    assert.strictEqual(updateRes.data.update.revision, 'a'.repeat(40));
 
     // 11. Unknown endpoint -> 404
     const notFound = await makeRequest(server, {
@@ -282,7 +282,8 @@ async function runTests() {
 
   const failedUpdateServer = createAgentServer({
     secret,
-    sandbox: { ...mockSandbox, runSelfUpdate: async () => ({ ok: false, error: 'npm ci failed' }) },
+    sandbox: mockSandbox,
+    serviceRelease: { queueUpdate: async () => { throw new Error('Update lock is held'); } },
     autoRestart: false,
   });
   await new Promise((resolve) => failedUpdateServer.listen(0, resolve));
@@ -290,8 +291,8 @@ async function runTests() {
     const failedUpdate = await makeRequest(failedUpdateServer, {
       path: '/api/update', method: 'POST', headers: { 'X-Agent-Secret': secret },
     });
-    assert.strictEqual(failedUpdate.status, 500);
-    assert.match(failedUpdate.data.update.error, /npm ci failed/);
+    assert.strictEqual(failedUpdate.status, 409);
+    assert.match(failedUpdate.data.error, /Update lock/);
   } finally {
     failedUpdateServer.close();
   }
@@ -309,30 +310,6 @@ async function runTests() {
 
   const temp = await fs.mkdtemp(path.join(os.tmpdir(), 'agent-sandbox-test-'));
   try {
-    const oldCwd = process.cwd();
-    process.chdir(temp);
-    try {
-      const updateCalls = [];
-      const updateResult = await agentSandbox.runSelfUpdate({
-        execFile: async (cmd, args, opts) => {
-          updateCalls.push({ cmd, args, cwd: opts.cwd });
-          return { stdout: 'updated' };
-        },
-      });
-      assert.strictEqual(updateResult.ok, true);
-      assert.deepStrictEqual(updateCalls.map((call) => call.cmd), ['git', 'npm']);
-      assert.strictEqual(updateCalls[1].cwd, path.resolve(__dirname, '../agent'));
-      const failedInstall = await agentSandbox.runSelfUpdate({
-        execFile: async (cmd) => {
-          if (cmd === 'npm') throw new Error('npm ci failed');
-          return { stdout: 'updated' };
-        },
-      });
-      assert.strictEqual(failedInstall.ok, false);
-      assert.match(failedInstall.error, /npm ci failed/);
-    } finally {
-      process.chdir(oldCwd);
-    }
     const oldDeployDir = process.env.WEB_DEPLOY_DIR;
     delete process.env.WEB_DEPLOY_DIR;
     try {

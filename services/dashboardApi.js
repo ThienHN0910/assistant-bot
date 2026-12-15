@@ -22,6 +22,8 @@ const authController = require('./dashboard/authController');
 const telemetryController = require('./dashboard/telemetryController');
 const terminalController = require('./dashboard/terminalController');
 const deploymentsController = require('./dashboard/deploymentsController');
+const { startupRevision } = require('../agent/serviceRelease');
+const serviceUpdates = require('../lib/serviceUpdates');
 const notesController = require('./dashboard/notesController');
 const perfController = require('./dashboard/perfController');
 
@@ -192,7 +194,8 @@ function createDashboardServer(config, deps = {}) {
 
     // 1. Health check (no auth needed)
     if (pathname === '/api/health' && req.method === 'GET') {
-      sendJson(res, 200, { ok: true, name: 'assistant-bot-dashboard-api', timestamp: new Date().toISOString() });
+      const ready = config.telegramReady !== false;
+      sendJson(res, ready ? 200 : 503, { ok: ready, revision: startupRevision, name: 'assistant-bot-dashboard-api', timestamp: new Date().toISOString() });
       return;
     }
 
@@ -292,6 +295,21 @@ function createDashboardServer(config, deps = {}) {
       return;
     }
 
+    if (pathname === '/api/deployments/recovery' && req.method === 'POST') {
+      try {
+        const { name, action, zipName } = await parseJsonBody(req);
+        let result;
+        if (action === 'retry') result = await depDeployer.retryDeployment(name, config);
+        else if (action === 'redeploy' && typeof zipName === 'string') result = await depDeployer.changeRelease(name, zipName, config);
+        else if (action === 'rollback') result = await depDeployer.changeRelease(name, null, config);
+        else throw new Error('Invalid deployment action');
+        sendJson(res, 200, result);
+      } catch (error) {
+        sendJson(res, 409, { ok: false, error: error.message });
+      }
+      return;
+    }
+
     // 11. Top Processes (/ps)
     if (pathname === '/api/processes' && req.method === 'GET') {
       await telemetryController.handleProcesses(req, res, {
@@ -348,17 +366,22 @@ function createDashboardServer(config, deps = {}) {
     }
 
     // 15. Update Source Code & Restart (/update)
-    if (pathname === '/api/update' && req.method === 'POST') {
-      await deploymentsController.handleUpdateNode(req, res, {
-        config,
-        depNodeManager,
-        depNodeClient,
-        depWhitelist,
-        depRunner,
-        httpClient,
-        sendJson,
-        parseJsonBody,
-      });
+    if (pathname === '/api/update' && ['GET', 'POST'].includes(req.method)) {
+      const updates = deps.updates || serviceUpdates;
+      try {
+        if (req.method === 'GET' && urlObj.searchParams.has('status')) {
+          const results = await updates.getUpdateStatus(urlObj.searchParams.get('nodeId'), config);
+          sendJson(res, 200, { ok: true, results });
+        } else if (req.method === 'GET') {
+          sendJson(res, 200, { ok: true, revision: await updates.verifiedRevision() });
+        } else {
+          const { nodeId, revision } = await parseJsonBody(req);
+          const results = await updates.queueUpdate(nodeId, revision, config);
+          sendJson(res, 202, { ok: true, results });
+        }
+      } catch (error) {
+        sendJson(res, 409, { ok: false, error: error.message });
+      }
       return;
     }
 

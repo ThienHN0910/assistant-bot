@@ -35,6 +35,9 @@ function buildWebListKeyboard(deployments) {
         { text: `⚡ Đo: ${d.name}`, callback_data: `weblist_perf:${d.name}` },
         { text: `🗑️ Xóa: ${d.name}`, callback_data: `weblist_rm:${d.name}` },
       ]);
+      if (deployer.canRetryDeployment(d) && Buffer.byteLength(`wr:${d.name}`) <= 64) {
+        rows.push([{ text: `Thử lại ${d.name}`, callback_data: `wr:${d.name}` }]);
+      }
     }
     rows.push([
       { text: '🔄 Làm mới', callback_data: 'weblist_refresh' },
@@ -51,6 +54,8 @@ function buildWebListKeyboard(deployments) {
       [
         { text: '🔄 Làm mới', callback_data: 'weblist_refresh' },
       ],
+      ...deployments.filter(d => deployer.canRetryDeployment(d) && Buffer.byteLength(`wr:${d.name}`) <= 64)
+        .map(d => [{ text: `Thử lại ${d.name}`, callback_data: `wr:${d.name}` }]),
     ],
   };
 }
@@ -88,6 +93,8 @@ async function buildWebListMessage(config, deps = {}) {
       `   • Máy chủ: <b>${escapeHtml(serverLabel)}</b>\n` +
       `   • URL: ${url === 'N/A' ? 'N/A' : `<a href="${escapeHtml(url)}">${escapeHtml(url)}</a>`}\n` +
       `   • Trạng thái: <code>${escapeHtml(d.status || 'unknown')}</code> | Dung lượng: <b>${d.sizeFormatted || 'N/A'}</b>\n` +
+      (d.lastError ? `   • Lỗi gần nhất: ${escapeHtml(String(d.lastError).slice(0, 180))}\n` : '') +
+      (d.status === 'origin_review_required' ? '   • Kiểm tra Worker và Nginx trước khi thử lại.\n' : '') +
       `   • Deploy: <i>${deployedDate}</i>\n` +
       `   • Thao tác nhanh: <code>/perf ${d.name}</code> | <code>/web_remove ${d.name}</code>`
     );
@@ -110,6 +117,11 @@ module.exports = {
     try {
       const text = ctx.message?.text || '';
       const args = text.trim().split(/\s+/).slice(1);
+      if (args[0] === 'retry' && args[1]) {
+        await (deps.deployer || deployer).retryDeployment(args[1], config);
+        await ctx.reply(`${args[1]} đang online.`);
+        return;
+      }
       if (args.includes('-h') || args.includes('--help')) {
         await ctx.replyWithHTML(
           `ℹ️ <b>Hướng dẫn lệnh /web_list</b>\n` +
@@ -124,12 +136,23 @@ module.exports = {
       await ctx.replyWithHTML(msgText, reply_markup ? { reply_markup } : {});
     } catch (error) {
       console.error('[WEB_LIST_COMMAND_ERROR]', error);
-      await ctx.reply('⚠️ Không thể lấy danh sách web lúc này.');
+      await ctx.reply(`⚠️ ${String(error.message).slice(0, 300)}`);
     }
   },
 
   register: (bot, config, deps = {}) => {
     const depDeployer = deps.deployer || deployer;
+
+    bot.action(/^wr:(.+)$/, async ctx => {
+      const name = ctx.match[1];
+      await ctx.answerCbQuery('Đang kiểm tra lại…').catch(() => {});
+      try {
+        await depDeployer.retryDeployment(name, config);
+        await ctx.reply(`${name} đang online.`);
+      } catch (error) {
+        await ctx.reply(`${name}: ${String(error.message).slice(0, 300)}`);
+      }
+    });
 
     // 1. Làm mới danh sách
     bot.action('weblist_refresh', async (ctx) => {
